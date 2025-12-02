@@ -253,6 +253,56 @@ document.addEventListener('DOMContentLoaded',function(){
 }
 
 /**
+ * Ενιαίο modal προεπισκόπησης PDF (lightbox) και χειριστής κλικ.
+ */
+function mfb_enqueue_pdf_modal_once() {
+    if ( defined( 'MFB_MODAL_PRINTED' ) ) return;
+    define( 'MFB_MODAL_PRINTED', true );
+
+    add_action( 'wp_footer', function () {
+        ?>
+<div class="mfb-modal" data-mfb-modal aria-hidden="true">
+  <div class="mfb-modal-overlay"></div>
+  <div class="mfb-modal-dialog" role="dialog" aria-modal="true" aria-label="Προεπισκόπηση PDF">
+    <button type="button" class="mfb-modal-close" data-mfb-close aria-label="Κλείσιμο">×</button>
+    <iframe data-mfb-frame src="" title="Προεπισκόπηση PDF" loading="lazy"></iframe>
+  </div>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded',function(){
+  var modal = document.querySelector('[data-mfb-modal]');
+  if(!modal) return;
+  var frame = modal.querySelector('[data-mfb-frame]');
+  var overlay = modal.querySelector('.mfb-modal-overlay');
+  var closeBtn = modal.querySelector('[data-mfb-close]');
+  function closeModal(){
+    modal.classList.remove('is-open');
+    modal.setAttribute('aria-hidden','true');
+    if(frame) frame.setAttribute('src','');
+  }
+  function openModal(url){
+    if(!url) return;
+    if(frame) frame.setAttribute('src', url);
+    modal.classList.add('is-open');
+    modal.removeAttribute('aria-hidden');
+  }
+  document.addEventListener('click', function(e){
+    var btn = e.target.closest('[data-mfb-preview]');
+    if(!btn) return;
+    e.preventDefault();
+    var url = btn.getAttribute('data-mfb-preview');
+    openModal(url);
+  });
+  if(closeBtn) closeBtn.addEventListener('click', function(e){ e.preventDefault(); closeModal(); });
+  if(overlay) overlay.addEventListener('click', closeModal);
+  document.addEventListener('keydown', function(e){ if(e.key === 'Escape') closeModal(); });
+});
+</script>
+        <?php
+    }, 25 );
+}
+
+/**
  * Front-end render
  */
 function mfb_render_callback( $attributes ) {
@@ -261,6 +311,7 @@ function mfb_render_callback( $attributes ) {
     $showIcons = ! empty( $attributes['showIcons'] );
     $showSize  = array_key_exists( 'showSize',  $attributes ) ? (bool) $attributes['showSize']  : true;
     $showCount = array_key_exists( 'showCount', $attributes ) ? (bool) $attributes['showCount'] : true;
+    $has_pdf   = false;
 
     if ( empty( $files ) || ! is_array( $files ) ) return '';
 
@@ -282,10 +333,17 @@ function mfb_render_callback( $attributes ) {
         $href = mfb_counted_link( $url, $id );
 
         // icon
+        $ext  = mfb_ext_from( $file );
         $icon = '';
         if ( $showIcons ) {
-            $ext  = mfb_ext_from( $file );
             $icon = mfb_icon_badge_html( $ext );
+        }
+
+        // preview eye for PDF
+        $preview_btn = '';
+        if ( $ext === 'pdf' ) {
+            $has_pdf = true;
+            $preview_btn = '<button type="button" class="mfb-preview-btn" data-mfb-preview="' . esc_url( $url ) . '" title="Προεπισκόπηση" aria-label="Προεπισκόπηση PDF">👁</button>';
         }
 
         // meta line: size and count
@@ -317,7 +375,10 @@ function mfb_render_callback( $attributes ) {
 
         // stacked text block
         $text  = '<div class="mfb-text">';
+        $text .= '<div class="mfb-title-row">';
         $text .= '<a class="mfb-title mfb-link" href="' . $href . '" rel="noopener" download>' . $title . '</a>';
+        $text .= $preview_btn;
+        $text .= '</div>';
         $text .= $meta_html;
         $text .= '</div>';
 
@@ -325,5 +386,8 @@ function mfb_render_callback( $attributes ) {
     }
 
     $out .= '</' . $tag . '></div>';
+
+    if ( $has_pdf ) mfb_enqueue_pdf_modal_once();
+
     return $out;
 }
