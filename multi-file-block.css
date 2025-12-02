@@ -1,0 +1,124 @@
+/* Base list reset */
+.mfb-list {
+  list-style: none;
+  padding-left: 0;
+  margin: 0;
+}
+.mfb-item {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.9rem 0.9rem;
+  margin: 1rem 0;
+}
+
+/* Big, clean badge icon (extension text) */
+.mfb-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  color: #fff;
+  letter-spacing: 0.02em;
+  width: 52px;
+  height: 36px;
+  border-radius: 6px;
+  font-size: 14px;
+}
+
+/* Extension colors */
+.mfb-ext-file {
+  background: #9aa0a6;
+}
+.mfb-ext-pdf {
+  background: #e74c3c;
+}
+.mfb-ext-doc {
+  background: #2a6cdf;
+}
+.mfb-ext-xls,
+.mfb-ext-csv {
+  background: #2e7d32;
+}
+.mfb-ext-ppt {
+  background: #d35400;
+}
+.mfb-ext-zip,
+.mfb-ext-rar,
+.mfb-ext-7z {
+  background: #6d6d6d;
+}
+.mfb-ext-txt {
+  background: #7b8a8b;
+}
+.mfb-ext-jpg,
+.mfb-ext-png,
+.mfb-ext-gif,
+.mfb-ext-svg,
+.mfb-ext-webp {
+  background: #8e44ad;
+}
+.mfb-ext-mp3,
+.mfb-ext-wav,
+.mfb-ext-flac {
+  background: #16a085;
+}
+.mfb-ext-mp4,
+.mfb-ext-mov,
+.mfb-ext-webm {
+  background: #2980b9;
+}
+
+/* Stacked text (title + meta) */
+.mfb-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.mfb-title {
+  font-size: 1.5rem;
+  font-weight: 500;
+  line-height: 1.6;
+}
+.mfb-link {
+  text-decoration: none;
+  color: inherit;
+}
+.mfb-link:hover {
+  text-decoration: underline;
+}
+
+/* Smaller, muted meta line "(857 KB · 2 λήψεις)" */
+.mfb-size {
+  color: #6b7280;
+  font-size: 1.4rem;
+  line-height: 1.5em;
+}
+
+/* Editor helper layout */
+.mfb-selected .mfb-remove {
+  margin-left: auto;
+}
+.mfb-controls {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+/* Container για τα κουμπιά reorder + remove */
+.mfb-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+/* Optionally: για να μην “κολλάνε” μεταξύ τους εάν τα κάνεις row */
+@media (min-width: 640px) {
+  .mfb-actions {
+    flex-direction: row;
+  }
+}
+
+.mfb-selected .mfb-remove {
+  margin-left: auto;
+}
