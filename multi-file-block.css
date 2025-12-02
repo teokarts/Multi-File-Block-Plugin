@@ -10,6 +10,8 @@
   align-items: center;
   gap: 0.9rem 0.9rem;
   margin: 1rem 0;
+  transition: background-color 0.25s ease, transform 0.25s ease,
+    box-shadow 0.25s ease;
 }
 
 /* Big, clean badge icon (extension text) */

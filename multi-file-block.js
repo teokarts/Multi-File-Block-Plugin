@@ -3,7 +3,7 @@
   const { registerBlockType } = wp.blocks;
   const { MediaPlaceholder, InspectorControls } = wp.blockEditor || wp.editor;
   const { PanelBody, ToggleControl, SelectControl, Button } = wp.components;
-  const { createElement: el, Fragment } = wp.element;
+  const { createElement: el, Fragment, useState, useEffect } = wp.element;
 
   function toArray(items) {
     return Array.isArray(items) ? items : items ? [items] : [];
@@ -77,6 +77,8 @@
         listStyle = 'ul',
       } = attributes;
 
+      const [lastMovedKey, setLastMovedKey] = useState(null);
+
       const onSelect = (items) => {
         const next = dedupeByIdUrl([...files, ...normalizeMedia(items)]);
         setAttributes({ files: next });
@@ -88,14 +90,26 @@
         setAttributes({ files: next });
       };
 
-      // ΝΕΟ: μετακίνηση αρχείου μέσα στο array
       const moveFile = (fromIndex, toIndex) => {
-        if (toIndex < 0 || toIndex >= files.length) return; // έξω από όρια, μην κάνεις τίποτα
+        if (toIndex < 0 || toIndex >= files.length) return; // έξω από όρια
+
         const next = [...files];
         const [moved] = next.splice(fromIndex, 1);
         next.splice(toIndex, 0, moved);
         setAttributes({ files: next });
+
+        // Φτιάχνουμε ένα "κλειδί" που είναι σταθερό για αυτό το αρχείο
+        const key = moved?.id || moved?.url || moved?.filename || null;
+
+        setLastMovedKey(key);
       };
+
+      // ΝΕΟ: καθαρίζουμε το "τελευταίο μετακινημένο" μετά από 500ms
+      useEffect(() => {
+        if (!lastMovedKey) return;
+        const t = setTimeout(() => setLastMovedKey(null), 500);
+        return () => clearTimeout(t);
+      }, [lastMovedKey]);
 
       const listTag = listStyle === 'ol' ? 'ol' : 'ul';
 
@@ -145,10 +159,25 @@
                 el(
                   listTag,
                   { className: 'mfb-list' },
-                  files.map((f, i) =>
-                    el(
+                  files.map((f, i) => {
+                    // Σταθερό key για React
+                    const key = f?.id || f?.url || f?.filename || i;
+
+                    // Ελέγχουμε αν αυτό είναι το τελευταίο μετακινημένο αρχείο
+                    const isMoved =
+                      !!lastMovedKey &&
+                      (f?.id === lastMovedKey ||
+                        f?.url === lastMovedKey ||
+                        f?.filename === lastMovedKey);
+
+                    return el(
                       'li',
-                      { key: i, className: 'mfb-item' },
+                      {
+                        key,
+                        className:
+                          'mfb-item' + (isMoved ? ' mfb-item--moved' : ''),
+                      },
+                      // --- ICON ---
                       showIcons
                         ? el(
                             'span',
@@ -159,6 +188,8 @@
                             (extFrom(f) || 'FILE').toUpperCase()
                           )
                         : null,
+
+                      // --- TEXT ---
                       el(
                         'div',
                         { className: 'mfb-text' },
@@ -176,10 +207,12 @@
                           )
                         )
                       ),
-                      // ΝΕΟ: actions (πάνω, κάτω, remove)
+
+                      // --- ACTION BUTTONS (UP / DOWN / REMOVE) ---
                       el(
                         'div',
                         { className: 'mfb-actions' },
+                        // Up
                         el(
                           Button,
                           {
@@ -190,6 +223,7 @@
                           },
                           '↑'
                         ),
+                        // Down
                         el(
                           Button,
                           {
@@ -200,6 +234,7 @@
                           },
                           '↓'
                         ),
+                        // Remove
                         el(
                           Button,
                           {
@@ -211,8 +246,8 @@
                           __('Remove', 'mfb')
                         )
                       )
-                    )
-                  )
+                    );
+                  })
                 ),
                 el(
                   'div',
