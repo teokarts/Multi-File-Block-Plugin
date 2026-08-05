@@ -1,287 +1,497 @@
 (function (wp) {
+  'use strict';
+
   const { __ } = wp.i18n;
   const { registerBlockType } = wp.blocks;
   const { MediaPlaceholder, InspectorControls } = wp.blockEditor || wp.editor;
-  const { PanelBody, ToggleControl, SelectControl, Button } = wp.components;
-  const { createElement: el, Fragment, useState, useEffect } = wp.element;
+
+  const { PanelBody, ToggleControl, Button, TextControl } = wp.components;
+
+  const { createElement: el, Fragment } = wp.element;
 
   function toArray(items) {
-    return Array.isArray(items) ? items : items ? [items] : [];
+    if (Array.isArray(items)) {
+      return items;
+    }
+
+    return items ? [items] : [];
   }
 
-  function extFrom(f) {
-    const src = f?.filename || f?.url || '';
-    const raw = src.split('?')[0].split('#')[0];
-    const ext = raw.includes('.') ? raw.split('.').pop().toLowerCase() : '';
-    if (ext === 'jpeg') return 'jpg';
-    if (['doc', 'docx'].includes(ext)) return 'doc';
-    if (['xls', 'xlsx'].includes(ext)) return 'xls';
-    if (['ppt', 'pptx'].includes(ext)) return 'ppt';
-    return ext || 'file';
+  function getFilenameFromUrl(url) {
+    if (!url || typeof url !== 'string') {
+      return '';
+    }
+
+    const cleanUrl = url.split('?')[0].split('#')[0];
+    const parts = cleanUrl.split('/');
+
+    try {
+      return decodeURIComponent(parts.pop() || '');
+    } catch (error) {
+      return parts.pop() || '';
+    }
+  }
+
+  function normalizeTitleValue(value) {
+    if (typeof value === 'string') {
+      return value;
+    }
+
+    /*
+     * Depending on the Media Library response,
+     * title can sometimes be an object with rendered/raw values.
+     */
+    if (value && typeof value === 'object') {
+      if (typeof value.raw === 'string') {
+        return value.raw;
+      }
+
+      if (typeof value.rendered === 'string') {
+        const temporaryElement = document.createElement('textarea');
+        temporaryElement.innerHTML = value.rendered;
+
+        return temporaryElement.value;
+      }
+    }
+
+    return '';
   }
 
   function normalizeMedia(items) {
     return toArray(items)
-      .map((m) => {
-        const url = m?.url || '';
-        const title =
-          m?.title ||
-          m?.filename ||
-          m?.name ||
-          (url ? url.split('/').pop() : '');
-        const filename = m?.filename || (url ? url.split('/').pop() : '');
-        return { id: m?.id || 0, url, title, filename };
+      .map(function (media) {
+        if (!media || !media.url) {
+          return null;
+        }
+
+        const filename =
+          media.filename || media.name || getFilenameFromUrl(media.url);
+
+        const mediaTitle = normalizeTitleValue(media.title);
+
+        return {
+          id: Number(media.id) || 0,
+          url: media.url,
+          title: mediaTitle || filename,
+          filename: filename,
+        };
       })
-      .filter((f) => !!f.url);
+      .filter(Boolean);
   }
 
-  function dedupeByIdUrl(list) {
-    const seen = new Set();
-    const out = [];
-    for (const f of list) {
-      const key = (f.id && String(f.id)) || f.url;
-      if (!key) continue;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(f);
+  function getUniqueFileKey(file) {
+    if (file && Number(file.id)) {
+      return 'id:' + Number(file.id);
     }
-    return out;
+
+    return 'url:' + String(file && file.url ? file.url : '');
+  }
+
+  function mergeUniqueFiles(existingFiles, newFiles) {
+    const seen = new Set();
+
+    return existingFiles.concat(newFiles).filter(function (file) {
+      const key = getUniqueFileKey(file);
+
+      if (!key || seen.has(key)) {
+        return false;
+      }
+
+      seen.add(key);
+      return true;
+    });
+  }
+
+  function getExtension(file) {
+    const source = (file && file.filename) || (file && file.url) || '';
+
+    const cleanSource = source.split('?')[0].split('#')[0];
+    const dotPosition = cleanSource.lastIndexOf('.');
+
+    let extension =
+      dotPosition >= 0
+        ? cleanSource.substring(dotPosition + 1).toLowerCase()
+        : '';
+
+    const extensionMap = {
+      docx: 'doc',
+      xlsx: 'xls',
+      pptx: 'ppt',
+      jpeg: 'jpg',
+    };
+
+    if (extensionMap[extension]) {
+      extension = extensionMap[extension];
+    }
+
+    return extension || 'file';
   }
 
   registerBlockType('mfb/multi-file', {
-    title: __('Multi File', 'mfb'),
+    title: __('Πολλαπλά αρχεία', 'mfb'),
+    description: __(
+      'Επιλογή πολλών αρχείων με προσαρμοσμένο τίτλο και σειρά εμφάνισης.',
+      'mfb',
+    ),
     icon: 'portfolio',
     category: 'widgets',
+
     attributes: {
-      files: { type: 'array', default: [] },
-      showIcons: { type: 'boolean', default: true },
-      showSize: { type: 'boolean', default: true },
-      showCount: { type: 'boolean', default: true },
-      listStyle: { type: 'string', default: 'ul' },
+      files: {
+        type: 'array',
+        default: [],
+      },
+      showIcons: {
+        type: 'boolean',
+        default: true,
+      },
+      showSize: {
+        type: 'boolean',
+        default: true,
+      },
+      showCount: {
+        type: 'boolean',
+        default: true,
+      },
     },
-    description: __(
-      'Select or upload multiple files at once and display as a download list.',
-      'mfb'
-    ),
+
     supports: {
       align: true,
-      spacing: { margin: true, padding: true },
+      spacing: {
+        margin: true,
+        padding: true,
+      },
     },
-    edit: (props) => {
+
+    edit: function (props) {
       const { attributes, setAttributes, className } = props;
-      const {
-        files = [],
-        showIcons = true,
-        showSize = true,
-        showCount = true,
-        listStyle = 'ul',
-      } = attributes;
 
-      const [lastMovedKey, setLastMovedKey] = useState(null);
+      const files = Array.isArray(attributes.files) ? attributes.files : [];
 
-      const onSelect = (items) => {
-        const next = dedupeByIdUrl([...files, ...normalizeMedia(items)]);
-        setAttributes({ files: next });
-      };
+      const showIcons =
+        typeof attributes.showIcons === 'boolean' ? attributes.showIcons : true;
 
-      const onRemove = (index) => {
-        const next = [...files];
-        next.splice(index, 1);
-        setAttributes({ files: next });
-      };
+      const showSize =
+        typeof attributes.showSize === 'boolean' ? attributes.showSize : true;
 
-      const moveFile = (fromIndex, toIndex) => {
-        if (toIndex < 0 || toIndex >= files.length) return; // έξω από όρια
+      const showCount =
+        typeof attributes.showCount === 'boolean' ? attributes.showCount : true;
 
-        const next = [...files];
-        const [moved] = next.splice(fromIndex, 1);
-        next.splice(toIndex, 0, moved);
-        setAttributes({ files: next });
+      function updateFiles(nextFiles) {
+        setAttributes({
+          files: nextFiles,
+        });
+      }
 
-        // Φτιάχνουμε ένα "κλειδί" που είναι σταθερό για αυτό το αρχείο
-        const key = moved?.id || moved?.url || moved?.filename || null;
+      function onSelect(items) {
+        const selectedFiles = normalizeMedia(items);
 
-        setLastMovedKey(key);
-      };
+        updateFiles(mergeUniqueFiles(files, selectedFiles));
+      }
 
-      // ΝΕΟ: καθαρίζουμε το "τελευταίο μετακινημένο" μετά από 500ms
-      useEffect(() => {
-        if (!lastMovedKey) return;
-        const t = setTimeout(() => setLastMovedKey(null), 500);
-        return () => clearTimeout(t);
-      }, [lastMovedKey]);
+      function updateFileTitle(index, newTitle) {
+        const nextFiles = files.map(function (file, fileIndex) {
+          if (fileIndex !== index) {
+            return file;
+          }
 
-      const listTag = listStyle === 'ol' ? 'ol' : 'ul';
+          return Object.assign({}, file, {
+            title: newTitle,
+          });
+        });
+
+        updateFiles(nextFiles);
+      }
+
+      function restoreOriginalTitle(index) {
+        const file = files[index];
+
+        if (!file) {
+          return;
+        }
+
+        const fallbackTitle =
+          file.filename || getFilenameFromUrl(file.url) || 'Αρχείο';
+
+        updateFileTitle(index, fallbackTitle);
+      }
+
+      function removeFile(index) {
+        updateFiles(
+          files.filter(function (file, fileIndex) {
+            return fileIndex !== index;
+          }),
+        );
+      }
+
+      function moveFile(index, direction) {
+        const destinationIndex = index + direction;
+
+        if (destinationIndex < 0 || destinationIndex >= files.length) {
+          return;
+        }
+
+        const nextFiles = files.slice();
+        const movedFile = nextFiles.splice(index, 1)[0];
+
+        nextFiles.splice(destinationIndex, 0, movedFile);
+
+        updateFiles(nextFiles);
+      }
+
+      function clearAllFiles() {
+        updateFiles([]);
+      }
+
+      const inspector = el(
+        InspectorControls,
+        null,
+        el(
+          PanelBody,
+          {
+            title: __('Ρυθμίσεις αρχείων', 'mfb'),
+            initialOpen: true,
+          },
+          el(ToggleControl, {
+            label: __('Εμφάνιση εικονιδίων', 'mfb'),
+            checked: showIcons,
+            onChange: function (value) {
+              setAttributes({
+                showIcons: Boolean(value),
+              });
+            },
+          }),
+          el(ToggleControl, {
+            label: __('Εμφάνιση μεγέθους αρχείου', 'mfb'),
+            checked: showSize,
+            onChange: function (value) {
+              setAttributes({
+                showSize: Boolean(value),
+              });
+            },
+          }),
+          el(ToggleControl, {
+            label: __('Εμφάνιση μετρητή λήψεων', 'mfb'),
+            checked: showCount,
+            onChange: function (value) {
+              setAttributes({
+                showCount: Boolean(value),
+              });
+            },
+          }),
+        ),
+      );
+
+      if (!files.length) {
+        return el(
+          Fragment,
+          null,
+          inspector,
+          el(MediaPlaceholder, {
+            multiple: true,
+            onSelect: onSelect,
+            labels: {
+              title: __('Επιλογή ή μεταφόρτωση αρχείων', 'mfb'),
+              instructions: __(
+                'Επίλεξε πολλά αρχεία από τη Βιβλιοθήκη Πολυμέσων ή ανέβασέ τα ταυτόχρονα.',
+                'mfb',
+              ),
+            },
+          }),
+        );
+      }
 
       return el(
         Fragment,
         null,
+        inspector,
+
         el(
-          InspectorControls,
-          null,
+          'div',
+          {
+            className: (className || '') + ' mfb-editor',
+          },
+
           el(
-            PanelBody,
-            { title: __('List settings', 'mfb'), initialOpen: true },
-            el(SelectControl, {
-              label: __('List style', 'mfb'),
-              value: listStyle,
-              options: [
-                { label: __('Bulleted (ul)', 'mfb'), value: 'ul' },
-                { label: __('Numbered (ol)', 'mfb'), value: 'ol' },
-              ],
-              onChange: (value) => setAttributes({ listStyle: value }),
-            }),
-            el(ToggleControl, {
-              label: __('Show filetype icons', 'mfb'),
-              checked: !!showIcons,
-              onChange: (val) => setAttributes({ showIcons: !!val }),
-            }),
-            el(ToggleControl, {
-              label: __('Show file sizes (front-end)', 'mfb'),
-              checked: !!showSize,
-              onChange: (val) => setAttributes({ showSize: !!val }),
-            }),
-            el(ToggleControl, {
-              label: __('Show download counter (Greek)', 'mfb'),
-              checked: !!showCount,
-              onChange: (val) => setAttributes({ showCount: !!val }),
-            })
-          )
-        ),
+            'div',
+            {
+              className: 'mfb-editor-heading',
+            },
+            el('strong', null, __('Επιλεγμένα αρχεία', 'mfb')),
+            el(
+              'span',
+              {
+                className: 'mfb-editor-file-count',
+              },
+              files.length === 1
+                ? __('1 αρχείο', 'mfb')
+                : files.length + ' ' + __('αρχεία', 'mfb'),
+            ),
+          ),
 
-        files.length
-          ? el(
-              'div',
-              { className },
-              el(
-                'div',
-                { className: 'mfb-selected' },
-                el(
-                  listTag,
-                  { className: 'mfb-list' },
-                  files.map((f, i) => {
-                    // Σταθερό key για React
-                    const key = f?.id || f?.url || f?.filename || i;
+          el(
+            'ul',
+            {
+              className: 'mfb-list mfb-editor-list',
+            },
 
-                    // Ελέγχουμε αν αυτό είναι το τελευταίο μετακινημένο αρχείο
-                    const isMoved =
-                      !!lastMovedKey &&
-                      (f?.id === lastMovedKey ||
-                        f?.url === lastMovedKey ||
-                        f?.filename === lastMovedKey);
+            files.map(function (file, index) {
+              const extension = getExtension(file);
+              const fileTitle =
+                typeof file.title === 'string' ? file.title : '';
 
-                    return el(
-                      'li',
-                      {
-                        key,
-                        className:
-                          'mfb-item' + (isMoved ? ' mfb-item--moved' : ''),
-                      },
-                      // --- ICON ---
-                      showIcons
-                        ? el(
-                            'span',
-                            {
-                              className: 'mfb-icon mfb-ext-' + extFrom(f),
-                              'aria-hidden': true,
-                            },
-                            (extFrom(f) || 'FILE').toUpperCase()
-                          )
-                        : null,
+              return el(
+                'li',
+                {
+                  className: 'mfb-item mfb-editor-item',
+                  key: getUniqueFileKey(file) + ':' + index,
+                },
 
-                      // --- TEXT ---
-                      el(
-                        'div',
-                        { className: 'mfb-text' },
-                        el(
-                          'span',
-                          { className: 'mfb-title' },
-                          f.title || f.filename
-                        ),
-                        el(
-                          'div',
-                          { className: 'mfb-size' },
-                          __(
-                            '(μέγεθος & λήψεις εμφανίζονται στο frontend)',
-                            'mfb'
-                          )
-                        )
-                      ),
-
-                      // --- ACTION BUTTONS (UP / DOWN / REMOVE) ---
-                      el(
-                        'div',
-                        { className: 'mfb-actions' },
-                        // Up
-                        el(
-                          Button,
-                          {
-                            onClick: () => moveFile(i, i - 1),
-                            disabled: i === 0,
-                            label: __('Move up', 'mfb'),
-                            variant: 'tertiary',
-                          },
-                          '↑'
-                        ),
-                        // Down
-                        el(
-                          Button,
-                          {
-                            onClick: () => moveFile(i, i + 1),
-                            disabled: i === files.length - 1,
-                            label: __('Move down', 'mfb'),
-                            variant: 'tertiary',
-                          },
-                          '↓'
-                        ),
-                        // Remove
-                        el(
-                          Button,
-                          {
-                            isDestructive: true,
-                            variant: 'tertiary',
-                            onClick: () => onRemove(i),
-                            className: 'mfb-remove',
-                          },
-                          __('Remove', 'mfb')
-                        )
-                      )
-                    );
-                  })
-                ),
                 el(
                   'div',
-                  { className: 'mfb-controls' },
+                  {
+                    className: 'mfb-editor-file-main',
+                  },
+
+                  showIcons
+                    ? el(
+                        'span',
+                        {
+                          className: 'mfb-icon mfb-ext-' + extension,
+                          'aria-hidden': true,
+                        },
+                        extension.toUpperCase(),
+                      )
+                    : null,
+
                   el(
-                    Button,
+                    'div',
                     {
-                      variant: 'secondary',
-                      onClick: () => setAttributes({ files: [] }),
+                      className: 'mfb-editor-title-area',
                     },
-                    __('Clear all', 'mfb')
+
+                    el(TextControl, {
+                      label: __('Τίτλος αρχείου', 'mfb'),
+                      value: fileTitle,
+                      placeholder:
+                        file.filename || __('Γράψε έναν τίτλο', 'mfb'),
+                      onChange: function (value) {
+                        updateFileTitle(index, value);
+                      },
+                      help: __(
+                        'Αλλάζει μόνο τον τίτλο που εμφανίζεται στη σελίδα.',
+                        'mfb',
+                      ),
+                      __nextHasNoMarginBottom: true,
+                    }),
+
+                    el(
+                      'div',
+                      {
+                        className: 'mfb-editor-original-name',
+                      },
+                      el(
+                        'span',
+                        null,
+                        __('Αρχικό αρχείο:', 'mfb') +
+                          ' ' +
+                          (file.filename ||
+                            getFilenameFromUrl(file.url) ||
+                            '—'),
+                      ),
+
+                      el(
+                        Button,
+                        {
+                          variant: 'link',
+                          onClick: function () {
+                            restoreOriginalTitle(index);
+                          },
+                          className: 'mfb-restore-title',
+                        },
+                        __('Επαναφορά αρχικού τίτλου', 'mfb'),
+                      ),
+                    ),
                   ),
-                  el(MediaPlaceholder, {
-                    multiple: true,
-                    labels: { title: __('Add more files', 'mfb') },
-                    onSelect,
-                  })
-                )
-              )
-            )
-          : el(MediaPlaceholder, {
+                ),
+
+                el(
+                  'div',
+                  {
+                    className: 'mfb-editor-actions',
+                  },
+
+                  el(Button, {
+                    icon: 'arrow-up-alt2',
+                    label: __('Μετακίνηση επάνω', 'mfb'),
+                    title: __('Μετακίνηση επάνω', 'mfb'),
+                    variant: 'secondary',
+                    disabled: index === 0,
+                    onClick: function () {
+                      moveFile(index, -1);
+                    },
+                  }),
+
+                  el(Button, {
+                    icon: 'arrow-down-alt2',
+                    label: __('Μετακίνηση κάτω', 'mfb'),
+                    title: __('Μετακίνηση κάτω', 'mfb'),
+                    variant: 'secondary',
+                    disabled: index === files.length - 1,
+                    onClick: function () {
+                      moveFile(index, 1);
+                    },
+                  }),
+
+                  el(Button, {
+                    icon: 'trash',
+                    label: __('Αφαίρεση αρχείου', 'mfb'),
+                    title: __('Αφαίρεση αρχείου', 'mfb'),
+                    isDestructive: true,
+                    variant: 'secondary',
+                    onClick: function () {
+                      removeFile(index);
+                    },
+                  }),
+                ),
+              );
+            }),
+          ),
+
+          el(
+            'div',
+            {
+              className: 'mfb-controls',
+            },
+
+            el(MediaPlaceholder, {
               multiple: true,
+              onSelect: onSelect,
               labels: {
-                title: __('Select or upload multiple files', 'mfb'),
+                title: __('Προσθήκη περισσότερων αρχείων', 'mfb'),
                 instructions: __(
-                  'Choose several files at once from the Media Library or drag & drop here.',
-                  'mfb'
+                  'Τα νέα αρχεία θα προστεθούν στο τέλος της υπάρχουσας λίστας.',
+                  'mfb',
                 ),
               },
-              onSelect,
-            })
+            }),
+
+            el(
+              Button,
+              {
+                variant: 'secondary',
+                isDestructive: true,
+                onClick: clearAllFiles,
+              },
+              __('Αφαίρεση όλων', 'mfb'),
+            ),
+          ),
+        ),
       );
     },
 
-    save: () => null,
+    save: function () {
+      return null;
+    },
   });
 })(window.wp);

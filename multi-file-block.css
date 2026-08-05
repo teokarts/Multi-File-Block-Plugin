@@ -4,55 +4,63 @@
   padding-left: 0;
   margin: 0;
 }
+
 .mfb-item {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto 1fr;
   align-items: center;
   gap: 0.9rem 0.9rem;
   margin: 1rem 0;
-  transition: background-color 0.25s ease, transform 0.25s ease,
-    box-shadow 0.25s ease;
 }
 
-/* Big, clean badge icon (extension text) */
+/* Big, clean badge icon */
 .mfb-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-weight: 800;
-  color: #fff;
-  letter-spacing: 0.02em;
+  flex-shrink: 0;
   width: 52px;
   height: 36px;
   border-radius: 6px;
+  color: #fff;
   font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.02em;
 }
 
 /* Extension colors */
 .mfb-ext-file {
   background: #9aa0a6;
 }
+
 .mfb-ext-pdf {
   background: #e74c3c;
 }
+
 .mfb-ext-doc {
   background: #2a6cdf;
 }
+
 .mfb-ext-xls,
 .mfb-ext-csv {
   background: #2e7d32;
 }
+
 .mfb-ext-ppt {
   background: #d35400;
 }
+
 .mfb-ext-zip,
 .mfb-ext-rar,
 .mfb-ext-7z {
   background: #6d6d6d;
 }
+
 .mfb-ext-txt {
   background: #7b8a8b;
 }
+
 .mfb-ext-jpg,
 .mfb-ext-png,
 .mfb-ext-gif,
@@ -60,149 +68,184 @@
 .mfb-ext-webp {
   background: #8e44ad;
 }
+
 .mfb-ext-mp3,
 .mfb-ext-wav,
 .mfb-ext-flac {
   background: #16a085;
 }
+
 .mfb-ext-mp4,
 .mfb-ext-mov,
 .mfb-ext-webm {
   background: #2980b9;
 }
 
-/* Stacked text (title + meta) */
+/* Stacked front-end text */
 .mfb-text {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+  min-width: 0;
 }
-.mfb-title-row {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  flex-wrap: wrap;
-}
+
 .mfb-title {
   font-size: 1.5rem;
   font-weight: 500;
   line-height: 1.6;
 }
+
 .mfb-link {
-  text-decoration: none;
   color: inherit;
+  text-decoration: none;
 }
+
 .mfb-link:hover {
   text-decoration: underline;
 }
-.mfb-preview-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 6px;
-  background: transparent !important;
-  border: 1px solid #d1d5db;
-  cursor: pointer;
-  font-size: 15px;
-  line-height: 1;
-  transition: all 0.2s ease;
-}
-.mfb-preview-btn:hover {
-  border-color: #c7d2fe;
-  color: lightcoral;
-}
-.mfb-preview-btn:focus {
-  outline: 2px solid #6366f1;
-  outline-offset: 2px;
-}
 
-/* Smaller, muted meta line "(857 KB · 2 λήψεις)" */
+/* Front-end meta line */
 .mfb-size {
   color: #6b7280;
   font-size: 1.4rem;
   line-height: 1.5em;
 }
 
-/* Editor helper layout */
-.mfb-selected .mfb-remove {
-  margin-left: auto;
+/* Editor wrapper */
+.mfb-editor {
+  box-sizing: border-box;
 }
+
+.mfb-editor-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.mfb-editor-file-count {
+  color: #757575;
+  font-size: 12px;
+}
+
+/*
+ * In the editor, the structure has:
+ * main content + action buttons.
+ */
+.mfb-editor .mfb-editor-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  margin: 0 0 12px;
+  padding: 16px;
+  border: 1px solid #dcdcde;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.mfb-editor .mfb-editor-item:hover {
+  border-color: #a7aaad;
+}
+
+/* Icon + title field */
+.mfb-editor-file-main {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.mfb-editor-title-area {
+  min-width: 0;
+}
+
+/*
+ * Avoid inheriting the large front-end typography
+ * inside the Gutenberg input.
+ */
+.mfb-editor .components-base-control,
+.mfb-editor .components-base-control__field {
+  margin-bottom: 0;
+}
+
+.mfb-editor .components-text-control__input {
+  width: 100%;
+  min-height: 38px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.mfb-editor .components-base-control__label {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Original filename under the editable title */
+.mfb-editor-original-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 6px;
+  color: #646970;
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.mfb-restore-title {
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  font-size: 11px !important;
+}
+
+/* Reorder and remove buttons */
+.mfb-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mfb-editor-actions .components-button {
+  min-width: 36px;
+  justify-content: center;
+}
+
+/* Bottom controls */
 .mfb-controls {
   display: flex;
-  gap: 0.5rem;
-  margin-top: 0.5rem;
-}
-
-/* Container για τα κουμπιά reorder + remove */
-.mfb-actions {
-  display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 12px;
+  margin-top: 16px;
 }
 
-/* Optionally: για να μην “κολλάνε” μεταξύ τους εάν τα κάνεις row */
-@media (min-width: 640px) {
-  .mfb-actions {
-    flex-direction: row;
+.mfb-controls > .components-button {
+  align-self: flex-start;
+}
+
+/* Narrow editor / mobile */
+@media (max-width: 700px) {
+  .mfb-editor .mfb-editor-item {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+
+  .mfb-editor-actions {
+    justify-content: flex-end;
   }
 }
 
-.mfb-selected .mfb-remove {
-  margin-left: auto;
-}
+@media (max-width: 480px) {
+  .mfb-editor-file-main {
+    grid-template-columns: 1fr;
+  }
 
-.mfb-modal {
-  position: fixed;
-  inset: 0;
-  display: none;
-  align-items: center;
-  justify-content: center;
-  z-index: 9999;
-}
-.mfb-modal.is-open {
-  display: flex;
-}
-.mfb-modal-overlay {
-  position: absolute;
-  inset: 0;
-  background: rgba(17, 24, 39, 0.55);
-  backdrop-filter: blur(2px);
-}
-.mfb-modal-dialog {
-  position: relative;
-  z-index: 1;
-  width: min(90vw, 1000px);
-  height: min(90vh, 800px);
-  background: #fff;
-  border-radius: 10px;
-  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.35);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.mfb-modal-close {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  border: none;
-  background: rgba(0, 0, 0, 0.05);
-  cursor: pointer;
-  font-size: 22px;
-  line-height: 1;
-  transition: background 0.2s ease, transform 0.2s ease;
-}
-.mfb-modal-close:hover {
-  background: rgba(0, 0, 0, 0.1);
-  transform: scale(1.03);
-}
-.mfb-modal iframe {
-  width: 100%;
-  height: 100%;
-  border: 0;
-  background: #111827;
+  .mfb-editor-file-main .mfb-icon {
+    margin-bottom: 4px;
+  }
 }

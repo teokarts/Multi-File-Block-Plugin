@@ -1,393 +1,720 @@
 <?php
 /**
  * Plugin Name: Multi File Block
- * Description: Upload/select and display multiple files with type badges, file sizes, and live download counting (Greek labels).
- * Version: 1.4.0
+ * Description: Multiple files block with custom titles, file sizes, Greek live download counter, and ordering controls in Gutenberg.
+ * Version: 1.7.0
  * Author: You
  * License: GPL-2.0-or-later
  */
 
-if ( ! defined( 'ABSPATH' ) ) exit;
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
 
 /**
- * Register block and assets
+ * Register block assets and block type.
  */
 function mfb_register_block() {
-    wp_register_script(
-        'mfb-block',
-        plugins_url( 'multi-file-block.js', __FILE__ ),
-        array( 'wp-blocks', 'wp-element', 'wp-components', 'wp-block-editor', 'wp-i18n', 'wp-data' ),
-        filemtime( plugin_dir_path( __FILE__ ) . 'multi-file-block.js' )
-    );
+	$js_path  = plugin_dir_path( __FILE__ ) . 'multi-file-block.js';
+	$css_path = plugin_dir_path( __FILE__ ) . 'multi-file-block.css';
 
-    wp_register_style(
-        'mfb-style',
-        plugins_url( 'multi-file-block.css', __FILE__ ),
-        array(),
-        filemtime( plugin_dir_path( __FILE__ ) . 'multi-file-block.css' )
-    );
+	wp_register_script(
+		'mfb-block',
+		plugins_url( 'multi-file-block.js', __FILE__ ),
+		array(
+			'wp-blocks',
+			'wp-element',
+			'wp-components',
+			'wp-block-editor',
+			'wp-i18n',
+		),
+		file_exists( $js_path ) ? filemtime( $js_path ) : '1.7.0',
+		true
+	);
 
-    register_block_type( 'mfb/multi-file', array(
-        'editor_script'   => 'mfb-block',
-        'style'           => 'mfb-style',
-        'render_callback' => 'mfb_render_callback',
-        'attributes'      => array(
-            'files' => array(
-                'type'    => 'array',
-                'default' => array(),
-                'items'   => array( 'type' => 'object' ),
-            ),
-            'showIcons' => array( 'type' => 'boolean', 'default' => true ),
-            'showSize'  => array( 'type' => 'boolean', 'default' => true ),
-            'showCount' => array( 'type' => 'boolean', 'default' => true ),
-            'listStyle' => array( 'type' => 'string',  'default' => 'ul' ),
-        ),
-        'supports' => array(
-            'align'   => true,
-            'spacing' => array( 'margin' => true, 'padding' => true ),
-        ),
-    ) );
+	wp_register_style(
+		'mfb-style',
+		plugins_url( 'multi-file-block.css', __FILE__ ),
+		array(),
+		file_exists( $css_path ) ? filemtime( $css_path ) : '1.7.0'
+	);
+
+	register_block_type(
+		'mfb/multi-file',
+		array(
+			'editor_script'   => 'mfb-block',
+			'style'           => 'mfb-style',
+			'render_callback' => 'mfb_render_callback',
+			'attributes'      => array(
+				'files' => array(
+					'type'    => 'array',
+					'default' => array(),
+					'items'   => array(
+						'type' => 'object',
+					),
+				),
+				'showIcons' => array(
+					'type'    => 'boolean',
+					'default' => true,
+				),
+				'showSize' => array(
+					'type'    => 'boolean',
+					'default' => true,
+				),
+				'showCount' => array(
+					'type'    => 'boolean',
+					'default' => true,
+				),
+			),
+			'supports'        => array(
+				'align'   => true,
+				'spacing' => array(
+					'margin'  => true,
+					'padding' => true,
+				),
+			),
+		)
+	);
 }
 add_action( 'init', 'mfb_register_block' );
 
 /**
- * -------- Download counting + redirect handler --------
- * Link points to /?mfb_download=1&id=ATTACHMENT_ID or /?mfb_download=1&u=BASE64_URL
+ * Return a normalized extension for styling.
  */
-function mfb_handle_download_redirect() {
-    if ( ! isset( $_GET['mfb_download'] ) ) return;
+function mfb_get_extension( $file ) {
+	$filename = isset( $file['filename'] ) ? (string) $file['filename'] : '';
+	$url      = isset( $file['url'] ) ? (string) $file['url'] : '';
 
-    nocache_headers();
+	if ( $filename ) {
+		$source = $filename;
+	} else {
+		$path   = wp_parse_url( $url, PHP_URL_PATH );
+		$source = $path ? wp_basename( $path ) : '';
+	}
 
-    $target_url = '';
-    if ( isset( $_GET['id'] ) && is_numeric( $_GET['id'] ) ) {
-        $id  = (int) $_GET['id'];
-        $url = wp_get_attachment_url( $id );
-        if ( $url ) {
-            $target_url = $url;
-            $count = (int) get_post_meta( $id, 'mfb_downloads', true );
-            update_post_meta( $id, 'mfb_downloads', $count + 1 );
-        }
-    } elseif ( isset( $_GET['u'] ) ) {
-        $raw = base64_decode( sanitize_text_field( wp_unslash( $_GET['u'] ) ) );
-        if ( $raw ) {
-            $target_url = esc_url_raw( $raw );
-            $map = get_option( 'mfb_url_download_counts', array() );
-            if ( ! is_array( $map ) ) $map = array();
-            $key = md5( $target_url );
-            $map[ $key ] = isset( $map[ $key ] ) ? ( (int) $map[ $key ] + 1 ) : 1;
-            update_option( 'mfb_url_download_counts', $map, false );
-        }
-    }
+	$extension = strtolower( pathinfo( $source, PATHINFO_EXTENSION ) );
 
-    if ( $target_url ) {
-        wp_safe_redirect( $target_url, 302 );
-        exit;
-    }
+	$extension_map = array(
+		'docx' => 'doc',
+		'xlsx' => 'xls',
+		'pptx' => 'ppt',
+		'jpeg' => 'jpg',
+	);
 
-    status_header( 404 );
-    wp_die( esc_html__( 'File not found.', 'mfb' ) );
+	if ( isset( $extension_map[ $extension ] ) ) {
+		$extension = $extension_map[ $extension ];
+	}
+
+	return $extension ? $extension : 'file';
 }
-add_action( 'init', 'mfb_handle_download_redirect' );
 
 /**
- * -------- REST API: live counts --------
- * GET /wp-json/mfb/v1/counts?ids=1,2,3&keys=ab12,cd34
+ * Render the extension badge.
+ */
+function mfb_get_icon_html( $extension ) {
+	$allowed_extension = sanitize_html_class( $extension, 'file' );
+	$label             = strtoupper( $allowed_extension );
+
+	return sprintf(
+		'<span class="mfb-icon mfb-ext-%1$s" aria-hidden="true">%2$s</span>',
+		esc_attr( $allowed_extension ),
+		esc_html( $label )
+	);
+}
+
+/**
+ * Convert an uploads URL to a local filesystem path.
+ */
+function mfb_get_local_path_from_url( $url ) {
+	$uploads = wp_upload_dir();
+
+	if (
+		empty( $uploads['baseurl'] ) ||
+		empty( $uploads['basedir'] )
+	) {
+		return '';
+	}
+
+	$base_url = trailingslashit( $uploads['baseurl'] );
+
+	if ( strpos( $url, $base_url ) !== 0 ) {
+		return '';
+	}
+
+	$relative_path = substr( $url, strlen( $base_url ) );
+
+	if ( false === $relative_path || '' === $relative_path ) {
+		return '';
+	}
+
+	return wp_normalize_path(
+		trailingslashit( $uploads['basedir'] ) . ltrim( $relative_path, '/' )
+	);
+}
+
+/**
+ * Get the readable file size.
+ */
+function mfb_get_file_size( $file ) {
+	$attachment_id = ! empty( $file['id'] ) ? absint( $file['id'] ) : 0;
+
+	if ( $attachment_id ) {
+		$path = get_attached_file( $attachment_id );
+
+		if ( $path && is_file( $path ) && is_readable( $path ) ) {
+			$bytes = filesize( $path );
+
+			if ( false !== $bytes ) {
+				return size_format( $bytes );
+			}
+		}
+	}
+
+	$url = isset( $file['url'] ) ? esc_url_raw( $file['url'] ) : '';
+
+	if ( $url ) {
+		$local_path = mfb_get_local_path_from_url( $url );
+
+		if (
+			$local_path &&
+			is_file( $local_path ) &&
+			is_readable( $local_path )
+		) {
+			$bytes = filesize( $local_path );
+
+			if ( false !== $bytes ) {
+				return size_format( $bytes );
+			}
+		}
+	}
+
+	return '';
+}
+
+/**
+ * Get the stored download count.
+ */
+function mfb_get_download_count( $file ) {
+	$attachment_id = ! empty( $file['id'] ) ? absint( $file['id'] ) : 0;
+
+	if ( $attachment_id ) {
+		return max(
+			0,
+			(int) get_post_meta(
+				$attachment_id,
+				'mfb_downloads',
+				true
+			)
+		);
+	}
+
+	$url = isset( $file['url'] ) ? esc_url_raw( $file['url'] ) : '';
+
+	if ( ! $url ) {
+		return 0;
+	}
+
+	$counts = get_option( 'mfb_url_download_counts', array() );
+
+	if ( ! is_array( $counts ) ) {
+		return 0;
+	}
+
+	$key = md5( $url );
+
+	return isset( $counts[ $key ] ) ? max( 0, (int) $counts[ $key ] ) : 0;
+}
+
+/**
+ * Greek singular/plural download label.
+ */
+function mfb_get_download_label( $count ) {
+	$count = max( 0, (int) $count );
+
+	return sprintf(
+		'%1$d %2$s',
+		$count,
+		1 === $count ? 'λήψη' : 'λήψεις'
+	);
+}
+
+/**
+ * Build a counted download URL.
+ */
+function mfb_get_counted_url( $file ) {
+	$attachment_id = ! empty( $file['id'] ) ? absint( $file['id'] ) : 0;
+	$file_url      = isset( $file['url'] ) ? esc_url_raw( $file['url'] ) : '';
+
+	if ( $attachment_id ) {
+		return add_query_arg(
+			array(
+				'mfb_download' => 1,
+				'id'           => $attachment_id,
+			),
+			home_url( '/' )
+		);
+	}
+
+	if ( ! $file_url ) {
+		return '';
+	}
+
+	return add_query_arg(
+		array(
+			'mfb_download' => 1,
+			'key'          => rawurlencode( base64_encode( $file_url ) ),
+		),
+		home_url( '/' )
+	);
+}
+
+/**
+ * Process counted download requests.
+ */
+function mfb_handle_download() {
+	if ( empty( $_GET['mfb_download'] ) ) {
+		return;
+	}
+
+	nocache_headers();
+
+	$target_url = '';
+
+	if ( isset( $_GET['id'] ) ) {
+		$attachment_id = absint( $_GET['id'] );
+
+		if ( $attachment_id ) {
+			$target_url = wp_get_attachment_url( $attachment_id );
+
+			if ( $target_url ) {
+				$current_count = (int) get_post_meta(
+					$attachment_id,
+					'mfb_downloads',
+					true
+				);
+
+				update_post_meta(
+					$attachment_id,
+					'mfb_downloads',
+					max( 0, $current_count ) + 1
+				);
+			}
+		}
+	} elseif ( isset( $_GET['key'] ) ) {
+		$encoded_url = sanitize_text_field(
+			wp_unslash( $_GET['key'] )
+		);
+
+		$decoded_url = base64_decode(
+			rawurldecode( $encoded_url ),
+			true
+		);
+
+		if ( $decoded_url ) {
+			$target_url = esc_url_raw( $decoded_url );
+
+			if ( $target_url ) {
+				$counts = get_option(
+					'mfb_url_download_counts',
+					array()
+				);
+
+				if ( ! is_array( $counts ) ) {
+					$counts = array();
+				}
+
+				$url_key = md5( $target_url );
+
+				$counts[ $url_key ] = isset( $counts[ $url_key ] )
+					? max( 0, (int) $counts[ $url_key ] ) + 1
+					: 1;
+
+				update_option(
+					'mfb_url_download_counts',
+					$counts,
+					false
+				);
+			}
+		}
+	}
+
+	if ( $target_url ) {
+		wp_safe_redirect( $target_url, 302 );
+		exit;
+	}
+
+	status_header( 404 );
+
+	wp_die(
+		esc_html__( 'Το αρχείο δεν βρέθηκε.', 'mfb' ),
+		esc_html__( 'Το αρχείο δεν βρέθηκε', 'mfb' ),
+		array(
+			'response' => 404,
+		)
+	);
+}
+add_action( 'template_redirect', 'mfb_handle_download' );
+
+/**
+ * Register REST endpoint for live counters.
  */
 function mfb_register_rest_routes() {
-    register_rest_route( 'mfb/v1', '/counts', array(
-        'methods'  => 'GET',
-        'callback' => function( WP_REST_Request $req ) {
-            $ids  = array_filter( array_map( 'intval', array_filter( explode( ',', (string) $req->get_param( 'ids' ) ) ) ) );
-            $keys = array_filter( array_map( 'sanitize_text_field', array_filter( explode( ',', (string) $req->get_param( 'keys' ) ) ) ) );
-
-            $resp = array( 'ids' => array(), 'keys' => array() );
-
-            foreach ( $ids as $id ) {
-                $resp['ids'][ $id ] = (int) get_post_meta( $id, 'mfb_downloads', true );
-            }
-
-            if ( $keys ) {
-                $map = get_option( 'mfb_url_download_counts', array() );
-                if ( ! is_array( $map ) ) $map = array();
-                foreach ( $keys as $k ) {
-                    $resp['keys'][ $k ] = isset( $map[ $k ] ) ? (int) $map[ $k ] : 0;
-                }
-            }
-
-            return rest_ensure_response( $resp );
-        },
-        'permission_callback' => '__return_true',
-    ) );
+	register_rest_route(
+		'mfb/v1',
+		'/counts',
+		array(
+			'methods'             => WP_REST_Server::READABLE,
+			'permission_callback' => '__return_true',
+			'callback'            => 'mfb_rest_get_counts',
+			'args'                => array(
+				'ids' => array(
+					'type'              => 'string',
+					'sanitize_callback' => 'sanitize_text_field',
+					'required'          => false,
+				),
+				'keys' => array(
+					'type'              => 'string',
+					'sanitize_callback' => 'sanitize_text_field',
+					'required'          => false,
+				),
+			),
+		)
+	);
 }
 add_action( 'rest_api_init', 'mfb_register_rest_routes' );
 
 /**
- * Helpers
+ * REST response callback.
  */
-function mfb_ext_from( $file ){
-    $name = $file['filename'] ?? '';
-    $url  = $file['url'] ?? '';
-    $src  = $name ?: ( $url ? wp_basename( parse_url( $url, PHP_URL_PATH ) ) : '' );
-    $ext  = strtolower( pathinfo( $src, PATHINFO_EXTENSION ) );
-    $map = array( 'docx' => 'doc', 'xlsx' => 'xls', 'pptx' => 'ppt', 'jpeg' => 'jpg' );
-    return $map[$ext] ?? ( $ext ?: 'file' );
-}
+function mfb_rest_get_counts( WP_REST_Request $request ) {
+	$response = array(
+		'ids'  => array(),
+		'keys' => array(),
+	);
 
-function mfb_icon_badge_html( $ext ){
-    $label = strtoupper( $ext ?: 'file' );
-    return '<span class="mfb-icon mfb-ext-' . esc_attr( $ext ) . '" aria-hidden="true">' . esc_html( $label ) . '</span>';
-}
+	$ids_parameter = (string) $request->get_param( 'ids' );
 
-function mfb_local_path_from_url( $url ){
-    $uploads = wp_upload_dir();
-    if ( empty( $uploads['baseurl'] ) || empty( $uploads['basedir'] ) ) return '';
-    $baseurl = rtrim( $uploads['baseurl'], '/' );
-    if ( strpos( $url, $baseurl . '/' ) === 0 ) {
-        $relative = substr( $url, strlen( $baseurl ) );
-        return wp_normalize_path( $uploads['basedir'] . $relative );
-    }
-    return '';
-}
+	if ( $ids_parameter ) {
+		$ids = array_unique(
+			array_filter(
+				array_map(
+					'absint',
+					explode( ',', $ids_parameter )
+				)
+			)
+		);
 
-function mfb_get_file_size( $file ){
-    if ( ! empty( $file['id'] ) ) {
-        $path = get_attached_file( (int) $file['id'] );
-        if ( $path && file_exists( $path ) ) {
-            $bytes = @filesize( $path );
-            if ( is_numeric( $bytes ) ) return size_format( $bytes );
-        }
-    }
-    $url = isset( $file['url'] ) ? $file['url'] : '';
-    if ( $url ) {
-        $local = mfb_local_path_from_url( $url );
-        if ( $local && file_exists( $local ) ) {
-            $bytes = @filesize( $local );
-            if ( is_numeric( $bytes ) ) return size_format( $bytes );
-        }
-        $site_host = parse_url( home_url(), PHP_URL_HOST );
-        $url_host  = parse_url( $url, PHP_URL_HOST );
-        if ( $site_host && $url_host && $site_host === $url_host ) {
-            $resp = wp_remote_head( $url, array( 'timeout' => 2, 'redirection' => 2, 'reject_unsafe_urls' => true ) );
-            if ( ! is_wp_error( $resp ) ) {
-                $len = wp_remote_retrieve_header( $resp, 'content-length' );
-                if ( $len && is_numeric( $len ) ) return size_format( (int) $len );
-            }
-        }
-    }
-    return '';
-}
+		foreach ( array_slice( $ids, 0, 100 ) as $attachment_id ) {
+			$response['ids'][ (string) $attachment_id ] = max(
+				0,
+				(int) get_post_meta(
+					$attachment_id,
+					'mfb_downloads',
+					true
+				)
+			);
+		}
+	}
 
-function mfb_counted_link( $file_url, $attachment_id = 0 ){
-    if ( $attachment_id ) {
-        return esc_url( add_query_arg( array( 'mfb_download' => 1, 'id' => (int) $attachment_id ), home_url( '/' ) ) );
-    }
-    $u = base64_encode( $file_url );
-    return esc_url( add_query_arg( array( 'mfb_download' => 1, 'u' => $u ), home_url( '/' ) ) );
-}
+	$keys_parameter = (string) $request->get_param( 'keys' );
 
-function mfb_get_download_count( $file ){
-    if ( ! empty( $file['id'] ) ) {
-        return (int) get_post_meta( (int) $file['id'], 'mfb_downloads', true );
-    }
-    $url = isset( $file['url'] ) ? $file['url'] : '';
-    if ( $url ) {
-        $map = get_option( 'mfb_url_download_counts', array() );
-        if ( is_array( $map ) ) {
-            $key = md5( $url );
-            return isset( $map[ $key ] ) ? (int) $map[ $key ] : 0;
-        }
-    }
-    return 0;
-}
+	if ( $keys_parameter ) {
+		$keys = array_unique(
+			array_filter(
+				array_map(
+					'sanitize_text_field',
+					explode( ',', $keys_parameter )
+				)
+			)
+		);
 
-function mfb_format_downloads_gr( $count ){
-    $count = (int) $count;
-    return $count . ' ' . ( $count === 1 ? 'λήψη' : 'λήψεις' );
+		$counts = get_option(
+			'mfb_url_download_counts',
+			array()
+		);
+
+		if ( ! is_array( $counts ) ) {
+			$counts = array();
+		}
+
+		foreach ( array_slice( $keys, 0, 100 ) as $key ) {
+			$response['keys'][ $key ] = isset( $counts[ $key ] )
+				? max( 0, (int) $counts[ $key ] )
+				: 0;
+		}
+	}
+
+	$rest_response = rest_ensure_response( $response );
+
+	$rest_response->header(
+		'Cache-Control',
+		'no-store, no-cache, must-revalidate, max-age=0'
+	);
+
+	return $rest_response;
 }
 
 /**
- * Enqueue a once-per-page inline script that refreshes counters via REST.
+ * Print the live-count JavaScript once in the footer.
  */
-function mfb_enqueue_live_script_once() {
-    if ( defined( 'MFB_LIVE_SCRIPT_PRINTED' ) ) return;
-    define( 'MFB_LIVE_SCRIPT_PRINTED', true );
+function mfb_enqueue_live_counter_script_once() {
+	static $scheduled = false;
 
-    add_action( 'wp_footer', function () {
-        $endpoint = esc_url_raw( rest_url( 'mfb/v1/counts' ) );
-        ?>
-<script>
-document.addEventListener('DOMContentLoaded',function(){
-  var nodes = document.querySelectorAll('.mfb-count[data-mfb-id], .mfb-count[data-mfb-key]');
-  if(!nodes.length) return;
-  var ids=[], keys=[], seenI={}, seenK={};
-  nodes.forEach(function(n){
-    var i = n.getAttribute('data-mfb-id');
-    var k = n.getAttribute('data-mfb-key');
-    if(i && !seenI[i]){ ids.push(i); seenI[i]=1; }
-    if(k && !seenK[k]){ keys.push(k); seenK[k]=1; }
-  });
-  var u = new URL('<?php echo $endpoint; ?>');
-  if(ids.length) u.searchParams.set('ids', ids.join(','));
-  if(keys.length) u.searchParams.set('keys', keys.join(','));
-  fetch(u.toString(), { credentials: 'same-origin' })
-    .then(function(r){ return r.ok ? r.json() : null; })
-    .then(function(data){
-      if(!data) return;
-      nodes.forEach(function(n){
-        var txt = '';
-        var i = n.getAttribute('data-mfb-id');
-        var k = n.getAttribute('data-mfb-key');
-        var c = 0;
-        if(i && data.ids && (i in data.ids)) c = parseInt(data.ids[i]||0,10);
-        else if(k && data.keys && (k in data.keys)) c = parseInt(data.keys[k]||0,10);
-        txt = (c===1 ? '1 λήψη' : (c + ' λήψεις'));
-        n.textContent = txt;
-      });
-    })
-    .catch(function(){});
-});
-</script>
-        <?php
-    }, 20 );
+	if ( $scheduled ) {
+		return;
+	}
+
+	$scheduled = true;
+
+	add_action(
+		'wp_footer',
+		function () {
+			$endpoint = rest_url( 'mfb/v1/counts' );
+			?>
+			<script>
+			(function () {
+				'use strict';
+
+				function updateMfbCounters() {
+					var nodes = document.querySelectorAll(
+						'.mfb-count[data-mfb-id], .mfb-count[data-mfb-key]'
+					);
+
+					if (!nodes.length) {
+						return;
+					}
+
+					var ids = [];
+					var keys = [];
+
+					nodes.forEach(function (node) {
+						var id = node.getAttribute('data-mfb-id');
+						var key = node.getAttribute('data-mfb-key');
+
+						if (id && ids.indexOf(id) === -1) {
+							ids.push(id);
+						}
+
+						if (key && keys.indexOf(key) === -1) {
+							keys.push(key);
+						}
+					});
+
+					var endpoint = new URL(
+						<?php echo wp_json_encode( esc_url_raw( $endpoint ) ); ?>
+					);
+
+					if (ids.length) {
+						endpoint.searchParams.set('ids', ids.join(','));
+					}
+
+					if (keys.length) {
+						endpoint.searchParams.set('keys', keys.join(','));
+					}
+
+					endpoint.searchParams.set('_mfb', Date.now().toString());
+
+					fetch(endpoint.toString(), {
+						credentials: 'same-origin',
+						cache: 'no-store',
+						headers: {
+							'Accept': 'application/json'
+						}
+					})
+					.then(function (response) {
+						if (!response.ok) {
+							throw new Error('Counter request failed.');
+						}
+
+						return response.json();
+					})
+					.then(function (data) {
+						nodes.forEach(function (node) {
+							var id = node.getAttribute('data-mfb-id');
+							var key = node.getAttribute('data-mfb-key');
+							var count = 0;
+
+							if (
+								id &&
+								data.ids &&
+								Object.prototype.hasOwnProperty.call(data.ids, id)
+							) {
+								count = parseInt(data.ids[id], 10) || 0;
+							} else if (
+								key &&
+								data.keys &&
+								Object.prototype.hasOwnProperty.call(data.keys, key)
+							) {
+								count = parseInt(data.keys[key], 10) || 0;
+							}
+
+							node.textContent =
+								count === 1
+									? '1 λήψη'
+									: count + ' λήψεις';
+						});
+					})
+					.catch(function () {
+						// Keep the server-rendered value if REST is unavailable.
+					});
+				}
+
+				if (document.readyState === 'loading') {
+					document.addEventListener(
+						'DOMContentLoaded',
+						updateMfbCounters
+					);
+				} else {
+					updateMfbCounters();
+				}
+			}());
+			</script>
+			<?php
+		},
+		20
+	);
 }
 
 /**
- * Ενιαίο modal προεπισκόπησης PDF (lightbox) και χειριστής κλικ.
- */
-function mfb_enqueue_pdf_modal_once() {
-    if ( defined( 'MFB_MODAL_PRINTED' ) ) return;
-    define( 'MFB_MODAL_PRINTED', true );
-
-    add_action( 'wp_footer', function () {
-        ?>
-<div class="mfb-modal" data-mfb-modal aria-hidden="true">
-  <div class="mfb-modal-overlay"></div>
-  <div class="mfb-modal-dialog" role="dialog" aria-modal="true" aria-label="Προεπισκόπηση PDF">
-    <button type="button" class="mfb-modal-close" data-mfb-close aria-label="Κλείσιμο">×</button>
-    <iframe data-mfb-frame src="" title="Προεπισκόπηση PDF" loading="lazy"></iframe>
-  </div>
-</div>
-<script>
-document.addEventListener('DOMContentLoaded',function(){
-  var modal = document.querySelector('[data-mfb-modal]');
-  if(!modal) return;
-  var frame = modal.querySelector('[data-mfb-frame]');
-  var overlay = modal.querySelector('.mfb-modal-overlay');
-  var closeBtn = modal.querySelector('[data-mfb-close]');
-  function closeModal(){
-    modal.classList.remove('is-open');
-    modal.setAttribute('aria-hidden','true');
-    if(frame) frame.setAttribute('src','');
-  }
-  function openModal(url){
-    if(!url) return;
-    if(frame) frame.setAttribute('src', url);
-    modal.classList.add('is-open');
-    modal.removeAttribute('aria-hidden');
-  }
-  document.addEventListener('click', function(e){
-    var btn = e.target.closest('[data-mfb-preview]');
-    if(!btn) return;
-    e.preventDefault();
-    var url = btn.getAttribute('data-mfb-preview');
-    openModal(url);
-  });
-  if(closeBtn) closeBtn.addEventListener('click', function(e){ e.preventDefault(); closeModal(); });
-  if(overlay) overlay.addEventListener('click', closeModal);
-  document.addEventListener('keydown', function(e){ if(e.key === 'Escape') closeModal(); });
-});
-</script>
-        <?php
-    }, 25 );
-}
-
-/**
- * Front-end render
+ * Render the block on the front end.
  */
 function mfb_render_callback( $attributes ) {
-    $files     = isset( $attributes['files'] ) ? $attributes['files'] : array();
-    $listStyle = ( isset( $attributes['listStyle'] ) && $attributes['listStyle'] === 'ol' ) ? 'ol' : 'ul';
-    $showIcons = ! empty( $attributes['showIcons'] );
-    $showSize  = array_key_exists( 'showSize',  $attributes ) ? (bool) $attributes['showSize']  : true;
-    $showCount = array_key_exists( 'showCount', $attributes ) ? (bool) $attributes['showCount'] : true;
-    $has_pdf   = false;
+	$files = isset( $attributes['files'] ) && is_array( $attributes['files'] )
+		? $attributes['files']
+		: array();
 
-    if ( empty( $files ) || ! is_array( $files ) ) return '';
+	if ( empty( $files ) ) {
+		return '';
+	}
 
-    // ensure live updater script is printed once
-    if ( $showCount ) mfb_enqueue_live_script_once();
+	$show_icons = array_key_exists( 'showIcons', $attributes )
+		? (bool) $attributes['showIcons']
+		: true;
 
-    $tag = $listStyle === 'ol' ? 'ol' : 'ul';
-    $out = '<div class="mfb-wrapper"><' . $tag . ' class="mfb-list">';
+	$show_size = array_key_exists( 'showSize', $attributes )
+		? (bool) $attributes['showSize']
+		: true;
 
-    foreach ( $files as $file ) {
-        $raw_url = $file['url'] ?? '';
-        if ( ! $raw_url ) continue;
+	$show_count = array_key_exists( 'showCount', $attributes )
+		? (bool) $attributes['showCount']
+		: true;
 
-        $id     = isset( $file['id'] ) ? (int) $file['id'] : 0;
-        $url    = esc_url( $raw_url );
-        $title  = esc_html( $file['title'] ?? ( $file['filename'] ?? '' ) );
+	if ( $show_count ) {
+		mfb_enqueue_live_counter_script_once();
+	}
 
-        // counted link
-        $href = mfb_counted_link( $url, $id );
+	$output = '<div class="mfb-wrapper">';
+	$output .= '<ul class="mfb-list">';
 
-        // icon
-        $ext  = mfb_ext_from( $file );
-        $icon = '';
-        if ( $showIcons ) {
-            $icon = mfb_icon_badge_html( $ext );
-        }
+	foreach ( $files as $file ) {
+		if ( ! is_array( $file ) ) {
+			continue;
+		}
 
-        // preview eye for PDF
-        $preview_btn = '';
-        if ( $ext === 'pdf' ) {
-            $has_pdf = true;
-            $preview_btn = '<button type="button" class="mfb-preview-btn" data-mfb-preview="' . esc_url( $url ) . '" title="Προεπισκόπηση" aria-label="Προεπισκόπηση PDF">👁</button>';
-        }
+		$file_url = isset( $file['url'] )
+			? esc_url_raw( $file['url'] )
+			: '';
 
-        // meta line: size and count
-        $meta_bits = array();
+		if ( ! $file_url ) {
+			continue;
+		}
 
-        if ( $showSize ) {
-            $sz = mfb_get_file_size( $file );
-            if ( $sz ) $meta_bits[] = esc_html( $sz );
-        }
+		$attachment_id = ! empty( $file['id'] )
+			? absint( $file['id'] )
+			: 0;
 
-        if ( $showCount ) {
-            $cnt        = mfb_get_download_count( $file );
-            $cnt_label  = mfb_format_downloads_gr( $cnt );
-            $count_span = $id
-                ? '<span class="mfb-count" data-mfb-id="' . (int) $id . '">' . esc_html( $cnt_label ) . '</span>'
-                : '<span class="mfb-count" data-mfb-key="' . esc_attr( md5( $url ) ) . '">' . esc_html( $cnt_label ) . '</span>';
-            $meta_bits[] = $count_span;
-        }
+		$filename = isset( $file['filename'] )
+			? sanitize_text_field( $file['filename'] )
+			: '';
 
-        $meta_html = '';
-        if ( ! empty( $meta_bits ) ) {
-            // join size and count with middot, keep count as HTML
-            $rendered = array();
-            foreach ( $meta_bits as $bit ) {
-                $rendered[] = ( strpos( $bit, '<span' ) === 0 ) ? $bit : esc_html( $bit );
-            }
-            $meta_html = '<div class="mfb-size">(' . implode( ' &middot; ', $rendered ) . ')</div>';
-        }
+		/*
+		 * The custom block title is used first.
+		 * If it is empty, fall back to filename.
+		 */
+		$title = isset( $file['title'] )
+			? sanitize_text_field( $file['title'] )
+			: '';
 
-        // stacked text block
-        $text  = '<div class="mfb-text">';
-        $text .= '<div class="mfb-title-row">';
-        $text .= '<a class="mfb-title mfb-link" href="' . $href . '" rel="noopener" download>' . $title . '</a>';
-        $text .= $preview_btn;
-        $text .= '</div>';
-        $text .= $meta_html;
-        $text .= '</div>';
+		if ( '' === trim( $title ) ) {
+			$title = $filename;
+		}
 
-        $out .= '<li class="mfb-item">' . $icon . $text . '</li>';
-    }
+		if ( '' === trim( $title ) ) {
+			$url_path = wp_parse_url(
+				$file_url,
+				PHP_URL_PATH
+			);
 
-    $out .= '</' . $tag . '></div>';
+			$title = $url_path
+				? wp_basename( $url_path )
+				: 'Αρχείο';
+		}
 
-    if ( $has_pdf ) mfb_enqueue_pdf_modal_once();
+		$download_url = mfb_get_counted_url( $file );
 
-    return $out;
+		if ( ! $download_url ) {
+			continue;
+		}
+
+		$output .= '<li class="mfb-item">';
+
+		if ( $show_icons ) {
+			$output .= mfb_get_icon_html(
+				mfb_get_extension( $file )
+			);
+		}
+
+		$output .= '<div class="mfb-text">';
+
+		$output .= sprintf(
+			'<a class="mfb-title mfb-link" href="%1$s" download>%2$s</a>',
+			esc_url( $download_url ),
+			esc_html( $title )
+		);
+
+		$meta_parts = array();
+
+		if ( $show_size ) {
+			$file_size = mfb_get_file_size( $file );
+
+			if ( $file_size ) {
+				$meta_parts[] = esc_html( $file_size );
+			}
+		}
+
+		if ( $show_count ) {
+			$download_count = mfb_get_download_count( $file );
+			$count_label     = mfb_get_download_label( $download_count );
+
+			if ( $attachment_id ) {
+				$meta_parts[] = sprintf(
+					'<span class="mfb-count" data-mfb-id="%1$d">%2$s</span>',
+					$attachment_id,
+					esc_html( $count_label )
+				);
+			} else {
+				$url_key = md5( $file_url );
+
+				$meta_parts[] = sprintf(
+					'<span class="mfb-count" data-mfb-key="%1$s">%2$s</span>',
+					esc_attr( $url_key ),
+					esc_html( $count_label )
+				);
+			}
+		}
+
+		if ( ! empty( $meta_parts ) ) {
+			$output .= '<div class="mfb-size">';
+			$output .= '(' . implode( ' &middot; ', $meta_parts ) . ')';
+			$output .= '</div>';
+		}
+
+		$output .= '</div>';
+		$output .= '</li>';
+	}
+
+	$output .= '</ul>';
+	$output .= '</div>';
+
+	return $output;
 }
