@@ -7,6 +7,8 @@
 
   const { PanelBody, ToggleControl, Button, TextControl } = wp.components;
 
+  const { arrowDown, arrowUp, file, trash } = wp.icons;
+
   const { createElement: el, Fragment } = wp.element;
 
   function toArray(items) {
@@ -133,7 +135,7 @@
       'Επιλογή πολλών αρχείων με προσαρμοσμένο τίτλο και σειρά εμφάνισης.',
       'mfb',
     ),
-    icon: 'portfolio',
+    icon: file,
     category: 'widgets',
 
     attributes: {
@@ -422,7 +424,7 @@
                   },
 
                   el(Button, {
-                    icon: 'arrow-up-alt2',
+                    icon: arrowUp,
                     label: __('Μετακίνηση επάνω', 'mfb'),
                     title: __('Μετακίνηση επάνω', 'mfb'),
                     variant: 'secondary',
@@ -433,7 +435,7 @@
                   }),
 
                   el(Button, {
-                    icon: 'arrow-down-alt2',
+                    icon: arrowDown,
                     label: __('Μετακίνηση κάτω', 'mfb'),
                     title: __('Μετακίνηση κάτω', 'mfb'),
                     variant: 'secondary',
@@ -444,7 +446,7 @@
                   }),
 
                   el(Button, {
-                    icon: 'trash',
+                    icon: trash,
                     label: __('Αφαίρεση αρχείου', 'mfb'),
                     title: __('Αφαίρεση αρχείου', 'mfb'),
                     isDestructive: true,

@@ -27,6 +27,7 @@ function mfb_register_block() {
 			'wp-components',
 			'wp-block-editor',
 			'wp-i18n',
+			'wp-icons',
 		),
 		file_exists( $js_path ) ? filemtime( $js_path ) : '1.7.0',
 		true
